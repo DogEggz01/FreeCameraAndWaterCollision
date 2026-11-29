@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Crest;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.PostProcessing;
+using UnityEngine.Rendering;
 
 namespace FreeCameraAndCollision
 {
@@ -31,6 +33,9 @@ namespace FreeCameraAndCollision
         private static readonly FieldInfo LightTimerField = AccessTools.Field(typeof(WanderingStormLightning), "lightTimer");
         private static readonly FieldInfo CooldownField = AccessTools.Field(typeof(WanderingStormLightning), "lightningCooldown");
         private static readonly int ExposureId = Shader.PropertyToID("_Exposure");
+        private static readonly int CameraDepthTextureId = Shader.PropertyToID("_CameraDepthTexture");
+        private static readonly int DepthTextureScaleId = Shader.PropertyToID("_CameraDepthTexture_ST");
+        private static readonly int DepthScaleId = Shader.PropertyToID("_DepthScale");
         private static readonly FieldInfo[] WeatherParticleFields =
         {
             AccessTools.Field(typeof(Weather), "upperClouds"),
@@ -135,6 +140,20 @@ namespace FreeCameraAndCollision
         private PostProcessingProfile originalProfile;
         private PostProcessingProfile photoProfile;
         private float savedFieldOfView;
+
+        private CommandBuffer seaDepthCommands;
+        private Mesh seaPlane;
+        private Material seaDepthMaterial;
+        private Material depthReader;
+        private RenderTexture centerDepth;
+        private AsyncGPUReadbackRequest centerRequest;
+        private bool centerPending;
+        private float centerFarClip;
+        private bool seaDepthFailed;
+        private bool seaDepthWarned;
+        private RenderTexture privateDepth;
+        private RenderTexture realDepth;
+        private bool depthSwapped;
 
         private Camera uiCamera;
         private int savedUiCullingMask;
@@ -414,6 +433,13 @@ namespace FreeCameraAndCollision
                 photoProfile = null;
             }
 
+            if (privateDepth != null)
+            {
+                privateDepth.Release();
+            }
+
+            realDepth = null;
+
             if (controller.UnityCamera != null)
             {
                 controller.UnityCamera.fieldOfView = savedFieldOfView;
@@ -602,6 +628,15 @@ namespace FreeCameraAndCollision
             else if (skyScaled)
             {
                 RestoreSky();
+            }
+
+            if (centerPending && centerRequest.done)
+            {
+                centerPending = false;
+                if (focusAtCenter && !centerRequest.hasError)
+                {
+                    focusDistance = CenterFocus(centerRequest.GetData<float>()[0]);
+                }
             }
 
             ApplyPicture();
@@ -1325,6 +1360,148 @@ namespace FreeCameraAndCollision
             photoProfile.chromaticAberration.settings = chromatic;
         }
 
+        internal static void BeforeDepthOfField(Camera camera)
+        {
+            if (IsOpen && instance != null && instance.depthOfField && camera == instance.controller.UnityCamera)
+            {
+                instance.DrawSeaDepth(camera);
+            }
+        }
+
+        private void DrawSeaDepth(Camera camera)
+        {
+            if (seaDepthFailed || !EnsureSeaDepth())
+            {
+                return;
+            }
+
+            RenderTexture depth = Shader.GetGlobalTexture(CameraDepthTextureId) as RenderTexture;
+            if (depth == null || depth.format != RenderTextureFormat.Depth)
+            {
+                if (!seaDepthWarned)
+                {
+                    seaDepthWarned = true;
+                    plugin.LogInitializationError("Photo mode: the camera's depth texture was not found as a depth texture; depth of field blurs the sea as before.");
+                }
+
+                return;
+            }
+
+            OceanRenderer ocean = OceanRenderer.Instance;
+            bool read = focusAtCenter && !centerPending;
+            RenderTexture source = depth;
+            seaDepthCommands.Clear();
+            if (ocean != null)
+            {
+                if (privateDepth == null || privateDepth.width != depth.width || privateDepth.height != depth.height || privateDepth.depth != depth.depth)
+                {
+                    if (privateDepth != null)
+                    {
+                        privateDepth.Release();
+                        Destroy(privateDepth);
+                    }
+
+                    privateDepth = new RenderTexture(depth.width, depth.height, depth.depth, RenderTextureFormat.Depth) { name = "freecam photo depth", hideFlags = HideFlags.HideAndDontSave };
+                }
+
+                if (!privateDepth.IsCreated())
+                {
+                    privateDepth.Create();
+                }
+
+                if (!ReferenceEquals(realDepth, depth))
+                {
+                    realDepth = depth;
+                }
+
+                Vector3 eye = camera.transform.position;
+                float size = camera.farClipPlane;
+                source = privateDepth;
+                seaDepthCommands.CopyTexture(depth, privateDepth);
+                seaDepthCommands.SetRenderTarget(privateDepth);
+                seaDepthCommands.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
+                seaDepthCommands.DrawMesh(seaPlane, Matrix4x4.TRS(new Vector3(eye.x, ocean.SeaLevel, eye.z), Quaternion.identity, new Vector3(size, 1f, size)), seaDepthMaterial, 0, 0);
+                seaDepthCommands.SetGlobalTexture(CameraDepthTextureId, privateDepth);
+            }
+
+            if (read)
+            {
+                seaDepthCommands.Blit(source, centerDepth, depthReader, 0);
+            }
+
+            GL.PushMatrix();
+            Graphics.ExecuteCommandBuffer(seaDepthCommands);
+            GL.PopMatrix();
+            depthSwapped = ocean != null;
+            if (read)
+            {
+                centerRequest = AsyncGPUReadback.Request(centerDepth);
+                centerPending = true;
+                centerFarClip = camera.farClipPlane;
+            }
+        }
+
+        internal static void AfterDepthOfField()
+        {
+            if (instance != null && instance.depthSwapped)
+            {
+                instance.depthSwapped = false;
+                Shader.SetGlobalTexture(CameraDepthTextureId, instance.realDepth);
+            }
+        }
+
+        private bool EnsureSeaDepth()
+        {
+            if (seaDepthCommands != null)
+            {
+                return true;
+            }
+
+            Shader colored = Shader.Find("Hidden/Internal-Colored");
+            Shader debugViews = Shader.Find("Hidden/Post FX/Builtin Debug Views");
+            if (colored == null || debugViews == null || !SystemInfo.supportsAsyncGPUReadback || !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RFloat)
+                || SystemInfo.copyTextureSupport == CopyTextureSupport.None)
+            {
+                seaDepthFailed = true;
+                plugin.LogInitializationError("Photo mode: a shader or GPU feature depth of field needs on the sea is missing; it blurs the sea as before.");
+                return false;
+            }
+
+            seaDepthMaterial = new Material(colored) { name = "freecam photo sea depth", hideFlags = HideFlags.HideAndDontSave };
+            seaDepthMaterial.SetInt("_ZWrite", 1);
+            seaDepthMaterial.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+            seaDepthMaterial.SetInt("_Cull", (int)CullMode.Off);
+            seaDepthMaterial.SetInt("_SrcBlend", (int)BlendMode.One);
+            seaDepthMaterial.SetInt("_DstBlend", (int)BlendMode.Zero);
+            depthReader = new Material(debugViews) { name = "freecam photo center depth", hideFlags = HideFlags.HideAndDontSave };
+            depthReader.SetFloat(DepthScaleId, 1f);
+            depthReader.SetVector(DepthTextureScaleId, new Vector4(1f, 1f, 0f, 0f));
+            seaPlane = new Mesh { name = "freecam photo sea plane", hideFlags = HideFlags.HideAndDontSave };
+            seaPlane.vertices = new[] { new Vector3(-1f, 0f, -1f), new Vector3(-1f, 0f, 1f), new Vector3(1f, 0f, 1f), new Vector3(1f, 0f, -1f) };
+            seaPlane.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            centerDepth = new RenderTexture(1, 1, 0, RenderTextureFormat.RFloat, RenderTextureReadWrite.Linear) { name = "freecam photo center depth", hideFlags = HideFlags.HideAndDontSave };
+            centerDepth.Create();
+            seaDepthCommands = new CommandBuffer { name = "freecam photo sea depth" };
+            return true;
+        }
+
+        private float CenterFocus(float value)
+        {
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
+            {
+                float gamma = Mathf.LinearToGammaSpace(value);
+                for (int i = 0; i < 3; i++)
+                {
+                    float error = ((0.305306011f * gamma + 0.682171111f) * gamma + 0.012522878f) * gamma - value;
+                    gamma -= error / ((0.915918033f * gamma + 1.364342222f) * gamma + 0.012522878f);
+                }
+
+                value = gamma;
+            }
+
+            return Mathf.Clamp(value * centerFarClip, MinimumFocusDistance, MaximumFocusDistance);
+        }
+
         private void SetVolumetricFog(float factor)
         {
             VolufogManager fog = VolufogManager.instance;
@@ -1528,8 +1705,8 @@ namespace FreeCameraAndCollision
 
         private enum Part
         {
-            HideUi, Leave, Weather, DepthOfField, HideBody, Grid, ResetAll, Slider, Reset, Less, More, StormPrevious, StormNext,
-            Summon, Lightning
+            HideUi, Leave, Weather, DepthOfField, FocusAtCenter, HideBody, Grid, ResetAll, Slider, Reset, Less, More, StormPrevious,
+            StormNext, Summon, Lightning
         }
 
         // A pressable area, in panel units, and the outline of its plate, shown while the pointer is on it.
@@ -1596,6 +1773,7 @@ namespace FreeCameraAndCollision
         private Setting volumetricFog;
         private int weatherPreset;
         private bool depthOfField;
+        private bool focusAtCenter;
         private float focusDistance;
         private float aperture;
         private bool showGrid;
@@ -1612,6 +1790,9 @@ namespace FreeCameraAndCollision
         private SliderRow[] sliderRows;
         private Renderer[] weatherPlates;
         private TextMesh depthOfFieldMark;
+        private TextMesh focusAtCenterMark;
+        private TextMesh focusAtCenterLabel;
+        private Renderer focusAtCenterPlate;
         private TextMesh hideBodyMark;
         private TextMesh gridMark;
         private TextMesh hideBodyLabel;
@@ -1653,6 +1834,7 @@ namespace FreeCameraAndCollision
             grainIntensity = grainSize = chromaticAberration = fogDensity = volumetricFog = default(Setting);
             weatherPreset = 0;
             depthOfField = false;
+            focusAtCenter = false;
             focusDistance = 10f;
             aperture = 5.6f;
             showGrid = false;
@@ -1772,6 +1954,7 @@ namespace FreeCameraAndCollision
             AddHeading(parts, "CAMERA", ref y);
             rows.Add(AddSlider(parts, SliderId.FieldOfView, "field of view", rows.Count, ref y));
             depthOfFieldMark = AddCheckbox(parts, Part.DepthOfField, "depth of field", ref y, out _, out _);
+            focusAtCenterMark = AddCheckbox(parts, Part.FocusAtCenter, "focus at center", ref y, out focusAtCenterLabel, out focusAtCenterPlate);
             rows.Add(AddSlider(parts, SliderId.FocusDistance, "focus distance", rows.Count, ref y));
             rows.Add(AddSlider(parts, SliderId.Aperture, "aperture", rows.Count, ref y));
 
@@ -2119,6 +2302,8 @@ namespace FreeCameraAndCollision
             {
                 case Part.HideBody:
                     return playerBody != null;
+                case Part.FocusAtCenter:
+                    return depthOfField;
                 case Part.Slider:
                 case Part.Less:
                 case Part.More:
@@ -2154,6 +2339,9 @@ namespace FreeCameraAndCollision
                     break;
                 case Part.DepthOfField:
                     depthOfField = !depthOfField;
+                    break;
+                case Part.FocusAtCenter:
+                    focusAtCenter = !focusAtCenter;
                     break;
                 case Part.HideBody:
                     SetBodyHidden(!bodyHidden);
@@ -2278,11 +2466,14 @@ namespace FreeCameraAndCollision
                 }
             }
 
-            int checks = (depthOfField ? 1 : 0) | (bodyHidden ? 2 : 0) | (showGrid ? 4 : 0) | (playerBody != null ? 8 : 0);
+            int checks = (depthOfField ? 1 : 0) | (bodyHidden ? 2 : 0) | (showGrid ? 4 : 0) | (playerBody != null ? 8 : 0) | (focusAtCenter ? 16 : 0);
             if (checks != shownChecks)
             {
                 shownChecks = checks;
                 depthOfFieldMark.text = depthOfField ? "X" : string.Empty;
+                focusAtCenterMark.text = focusAtCenter ? "X" : string.Empty;
+                focusAtCenterLabel.color = Faded(ink, depthOfField);
+                focusAtCenterPlate.sharedMaterial = depthOfField ? plateOn : plateOff;
                 hideBodyMark.text = bodyHidden ? "X" : string.Empty;
                 gridMark.text = showGrid ? "X" : string.Empty;
                 hideBodyLabel.color = Faded(ink, playerBody != null);
@@ -2315,6 +2506,7 @@ namespace FreeCameraAndCollision
             switch (id)
             {
                 case SliderId.FocusDistance:
+                    return depthOfField && !focusAtCenter;
                 case SliderId.Aperture:
                     return depthOfField;
                 case SliderId.StormDistance:
@@ -2711,6 +2903,22 @@ namespace FreeCameraAndCollision
         private static bool Prefix()
         {
             return !PhotoMode.IsOpen;
+        }
+    }
+
+    [HarmonyPatch(typeof(DepthOfFieldComponent), "Prepare")]
+    internal static class DepthOfFieldPreparePatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(DepthOfFieldComponent __instance)
+        {
+            PhotoMode.BeforeDepthOfField(__instance.context.camera);
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix()
+        {
+            PhotoMode.AfterDepthOfField();
         }
     }
 }
