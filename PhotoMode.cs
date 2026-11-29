@@ -9,9 +9,6 @@ using UnityEngine.Rendering;
 
 namespace FreeCameraAndCollision
 {
-    // Photo mode, opened from the pause menu: the game stays paused with the menu hidden, a panel (built further down) sets the
-    // time of day, the weather and the picture, and everything it changed is put back on leaving. Sits on the BoatCamera object
-    // beside the free camera and is enabled only while open.
     [DefaultExecutionOrder(10001)]
     internal sealed class PhotoMode : MonoBehaviour
     {
@@ -45,7 +42,6 @@ namespace FreeCameraAndCollision
             AccessTools.Field(typeof(Weather), "rainSplash")
         };
 
-        // Player Model's pause menu and body, by reflection; null without Player Model.
         private static MethodInfo playerModelMenuHide;
         private static MethodInfo playerModelMenuReopen;
         private static MethodInfo playerModelForceVisible;
@@ -79,7 +75,6 @@ namespace FreeCameraAndCollision
         private float savedNightFogMult;
         private ParticleSystem[] weatherParticles;
         private bool[] savedParticleUnscaled;
-        // Every storm's particle systems and Better Storm's rain, sand and snow, on real time while open, with what each had.
         private readonly List<ParticleSystem> stormParticles = new List<ParticleSystem>();
         private readonly List<bool> stormParticlesUnscaled = new List<bool>();
         private float nextParticleScan;
@@ -87,7 +82,6 @@ namespace FreeCameraAndCollision
         private WanderingStorm[] storms;
         private string[] stormNames;
 
-        // The summoned storm and what it had before; the game's current storm and distance from before the first Summon.
         private WanderingStorm summoned;
         private Vector3 summonedLocalPosition;
         private bool summonedActive;
@@ -102,8 +96,6 @@ namespace FreeCameraAndCollision
         private float strikeTime;
         private float boltHoldEnd;
         private float lastStormFollow;
-        // Better Storm's eye on the summoned storm (its StormEye, null for a storm without one): its clearness field, the clear
-        // band's outer and inner edge, the clearness shown now and when taken.
         private Component summonedEye;
         private FieldInfo eyeClearnessField;
         private float eyeClearOuter;
@@ -111,9 +103,6 @@ namespace FreeCameraAndCollision
         private float eyeClearness;
         private float savedEyeClearness;
 
-        // The flash of a shown strike: its light's intensity (the strike's own until moved) and a factor on the sky's brightness
-        // (the ambient colours, the fog colour, the sky's exposure); the values before the factor and as written, so it never
-        // compounds.
         private Setting flashLight;
         private float flashSky = 1f;
         private Light strikeLight;
@@ -129,7 +118,6 @@ namespace FreeCameraAndCollision
         private Vector3 summonOrigin;
         private Vector3 summonForward;
 
-        // The blend set's own sky copies, swapped in while its sky is the region's clear sky (a blend would write into that).
         private WeatherSet skySet;
         private Material savedDaySky;
         private Material savedDawnSky;
@@ -168,8 +156,6 @@ namespace FreeCameraAndCollision
 
         internal static bool IsOpen { get; private set; }
 
-        // The game's ESC handling is skipped while photo mode is open and on the frame it closed, so the ESC that closed it
-        // does not also resume the game.
         internal static bool ClaimsPauseKey
         {
             get
@@ -213,7 +199,7 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Adds the Photo Mode entry to Player Model's pause menu and chains its ESC claim. Runs once all plugins have loaded.
+#pragma warning disable SW016, SW017
         internal static void ConnectPlayerModel(FreeCameraAndCollisionPlugin ownerPlugin)
         {
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(PlayerModelGuid))
@@ -256,8 +242,8 @@ namespace FreeCameraAndCollision
                 ownerPlugin.LogInitializationError("Photo mode: could not connect to Player Model's pause menu: " + exception.GetBaseException().Message);
             }
         }
+#pragma warning restore SW016, SW017
 
-        // Without Player Model: a copy of the game's Recover Boat button in its pause menu, with its own text.
         internal static void EnsureGameMenuButton(StartMenu startMenu)
         {
             GameObject ui = SettingsUiField?.GetValue(startMenu) as GameObject;
@@ -492,6 +478,7 @@ namespace FreeCameraAndCollision
                     logo.SetActive(true);
                 }
 
+#pragma warning disable SW005
                 if (playerModelMenuReopen != null)
                 {
                     playerModelMenuReopen.Invoke(null, null);
@@ -500,6 +487,7 @@ namespace FreeCameraAndCollision
                 {
                     EnableSettingsMenuMethod.Invoke(menu, null);
                 }
+#pragma warning restore SW005
             }
 
             enabled = false;
@@ -512,7 +500,6 @@ namespace FreeCameraAndCollision
                 return;
             }
 
-            // The pause ended another way (another mod resumed the game, or it is quitting).
             if (!GameState.playing || !GameState.inCursorMenu)
             {
                 Close(false);
@@ -536,6 +523,10 @@ namespace FreeCameraAndCollision
             if (!uiHidden)
             {
                 UpdatePanel();
+                if (!IsOpen)
+                {
+                    return;
+                }
             }
 
             if (summoned != null)
@@ -570,9 +561,6 @@ namespace FreeCameraAndCollision
             main.useUnscaledTime = true;
         }
 
-        // Better Storm makes its rain and snow under the shifting world and its sand beside the game's outer rain when first needed,
-        // as copies of the game's rain, so one made while open carries the real time photo mode gave that rain; it is given back the
-        // rain's own setting. Looked for once a second.
         private void ScanBetterStormParticles(bool atOpen)
         {
             nextParticleScan = Time.unscaledTime + 1f;
@@ -594,7 +582,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // After the game's per-frame writers: the time's sunlight, the weather's fog set, the picture, the fog and the body.
         private void LateUpdate()
         {
             if (!IsOpen)
@@ -604,7 +591,6 @@ namespace FreeCameraAndCollision
 
             if (time.Set && sunLight != null && sunlightIntensity != null)
             {
-                // SunlightNightIntensity eases towards this with game time, which stands still while paused.
                 sunLight.intensity = sun.dummySun.position.y < sun.nightLightOffHeight
                     ? 0f
                     : sunlightIntensity.dayIntensity * Mathf.InverseLerp(-25f, -1f, controller.CenterEye.position.y);
@@ -670,7 +656,6 @@ namespace FreeCameraAndCollision
             weatherFogDirty = true;
         }
 
-        // Preset 0 is the game's own weather; 1 to 4 are the region's clear, cloudy, rain and storm sets.
         private void SetWeatherPreset(int preset)
         {
             weatherPreset = preset;
@@ -715,7 +700,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The volumetric fog values blend by the dawn value when set, so they follow a change of time or preset.
         private void ApplyWeatherFog()
         {
             VolufogManager fog = VolufogManager.instance;
@@ -734,7 +718,6 @@ namespace FreeCameraAndCollision
             }
             else if (time.Set && WeatherStorms.instance != null)
             {
-                // Weather.ChangeWeather is blocked while open, so this only recomputes the fog values for the new time.
                 WeatherStorms.instance.ApplyStorm();
             }
             else
@@ -743,7 +726,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The game's storm list (Better Storm adds its storms to it), named for the panel; the current storm selected.
         private void CollectStorms()
         {
             WeatherStorms weatherStorms = WeatherStorms.instance;
@@ -764,8 +746,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Summon: the chosen storm placed by the distance and direction from the camera's place and view now, and the weather
-        // worked out from it. A lit weather preset goes off, so the weather follows the storm.
         private void SummonStorm()
         {
             WeatherStorms weatherStorms = WeatherStorms.instance;
@@ -798,7 +778,6 @@ namespace FreeCameraAndCollision
             MoveStorm();
         }
 
-        // The storm the panel names taken instead of the summoned one, at the same distance and direction.
         private void ChangeSummonedStorm()
         {
             WanderingStorm storm = storms[stormIndex];
@@ -812,7 +791,6 @@ namespace FreeCameraAndCollision
             MoveStorm();
         }
 
-        // What the storm had is kept; its particle systems run on real time and its cloud emits while summoned.
         private void TakeStorm(WanderingStorm storm)
         {
             summoned = storm;
@@ -842,8 +820,6 @@ namespace FreeCameraAndCollision
             boltSystems = lightning != null ? lightning.GetComponentsInChildren<ParticleSystem>(true) : new ParticleSystem[0];
             boltHoldEnd = 0f;
 
-            // A storm made active with its strike already due would strike at once and, game time standing still, keep that
-            // flash lit with no bolt: its next strike is put off while summoned.
             savedCooldown = lightning != null ? CooldownField?.GetValue(lightning) : null;
             if (savedCooldown != null)
             {
@@ -851,9 +827,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // A storm has two lightning objects. The game strikes from "lightning (good)", switched on: a fade curve of three
-        // flickers, a per-pixel light, its bolt. "lightning" is switched off and unused: no curve keys, a vertex light, a 600 m
-        // bolt billboard. A storm with no switched-on lightning (Better Storm turns it off in storms without lightning) has none.
         private static WanderingStormLightning StrikingLightning(WanderingStorm storm)
         {
             WanderingStormLightning[] all = storm.GetComponentsInChildren<WanderingStormLightning>(true);
@@ -868,7 +841,6 @@ namespace FreeCameraAndCollision
             return null;
         }
 
-        // The lightning objects' particle systems (the game names them "lightning", "lightning (good)").
         private static bool IsBolt(ParticleSystem system)
         {
             return system.name.StartsWith("lightning");
@@ -882,7 +854,6 @@ namespace FreeCameraAndCollision
             summoned.active = true;
             ApplySummonedWeather();
 
-            // An empty cloud (the storm was beyond its cloud distance) is filled at once: on real time it fills over a minute.
             if (summonedCloud != null && summonedCloud.particleCount == 0)
             {
                 for (int i = 0; i < summonedSystems.Length; i++)
@@ -899,8 +870,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The summoned storm made the game's current storm at the camera's distance, and the game's own blend of the region's
-        // weather for that distance shown at once (Weather.ChangeWeather is blocked while open).
         private void ApplySummonedWeather()
         {
             WeatherStorms weatherStorms = WeatherStorms.instance;
@@ -921,13 +890,10 @@ namespace FreeCameraAndCollision
             }
             else
             {
-                // ApplyStorm applied the storm's fog set; the lit preset's comes back in LateUpdate.
                 weatherFogDirty = true;
             }
         }
 
-        // Better Storm's eye clears by its clearness, which Better Storm eases with game time (still while paused); photo mode
-        // eases it while the storm is summoned.
         private void TakeEye(WanderingStorm storm)
         {
             summonedEye = storm.GetComponent("StormEye");
@@ -951,9 +917,6 @@ namespace FreeCameraAndCollision
             eyeClearness = Mathf.Max(0f, shown);
         }
 
-        // The game's weather tick and Better Storm's eye both run on game time, which stands still while paused: every
-        // StormFollowInterval of real time the summoned storm's weather is worked out again for where the camera is now, and
-        // the eye eases toward the clearness of the camera's place as Better Storm does in play.
         private void FollowSummonedStorm()
         {
             float step = Time.unscaledTime - lastStormFollow;
@@ -990,15 +953,12 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The point the game measures the storm distance from (the main camera).
         private Transform StormDistanceOrigin(WeatherStorms weatherStorms)
         {
             Transform origin = weatherStorms != null ? StormPlayerField?.GetValue(weatherStorms) as Transform : null;
             return origin != null ? origin : controller.CenterEye;
         }
 
-        // In clear weather the game points the blend set's skies at the region's clear ones, and the next blend is written into
-        // them; before each blend they are swapped for copies holding the same values.
         private void OwnBlendSky(WeatherStorms weatherStorms)
         {
             WeatherSet blended = BlendedSetField.GetValue(weatherStorms) as WeatherSet;
@@ -1026,8 +986,6 @@ namespace FreeCameraAndCollision
             blended.dawnPalette.skyMaterial = ownDawnSky;
         }
 
-        // One strike from the summoned storm. The strike turns its light on only when it shows (within the light's range + 500 m
-        // of the player); then its bolt and light run on real time to HoldAge and are held there.
         private void Strike()
         {
             if (summoned == null || lightning == null || LightningStrikeMethod == null)
@@ -1063,13 +1021,13 @@ namespace FreeCameraAndCollision
             boltHoldEnd = strikeTime + HoldAge;
         }
 
-        // The strike's age on real time given to its light timer, from which the game's Update sets the light by its curve (game
-        // time stands still, so the timer stays where it is put); at HoldAge the bolt systems are paused.
         private void HoldBolts()
         {
             if (lightning != null)
             {
+#pragma warning disable SW058
                 LightTimerField?.SetValue(lightning, Mathf.Min(Time.unscaledTime - strikeTime, HoldAge));
+#pragma warning restore SW058
             }
 
             if (Time.unscaledTime < boltHoldEnd)
@@ -1088,8 +1046,6 @@ namespace FreeCameraAndCollision
             boltHoldEnd = 0f;
         }
 
-        // After the game's writers of the frame: its Update sets the strike's light from its curve, and Weather.Update writes the
-        // ambient colours, the fog colour and the sky's values each frame.
         private void ApplyFlash()
         {
             if (flashLight.Set)
@@ -1122,7 +1078,11 @@ namespace FreeCameraAndCollision
                     exposureBase = exposure;
                 }
 
-                scaledSky = sky;
+                if (!ReferenceEquals(scaledSky, sky))
+                {
+                    scaledSky = sky;
+                }
+
                 exposureWritten = exposureBase * flashSky;
                 sky.SetFloat(ExposureId, exposureWritten);
             }
@@ -1130,7 +1090,6 @@ namespace FreeCameraAndCollision
             skyScaled = true;
         }
 
-        // A value rewritten since the last frame is the new base; one still as written keeps its base.
         private Color ScaledColour(int index, Color current)
         {
             if (!skyScaled || current != skyWritten[index])
@@ -1142,7 +1101,7 @@ namespace FreeCameraAndCollision
             return skyWritten[index];
         }
 
-        // The values put back where nothing has rewritten them since.
+#pragma warning disable SW024, SW059
         private void RestoreSky()
         {
             skyScaled = false;
@@ -1173,8 +1132,8 @@ namespace FreeCameraAndCollision
 
             scaledSky = null;
         }
+#pragma warning restore SW024, SW059
 
-        // The summoned storm given back what it had: its place, its state, its particles' clock and emission, its lightning.
         private void ReleaseStorm()
         {
             if (summoned == null)
@@ -1196,7 +1155,6 @@ namespace FreeCameraAndCollision
                 main.useUnscaledTime = summonedUnscaled[i];
                 if (IsBolt(system))
                 {
-                    // stopped rather than played on, so a held bolt doesn't emit again once the game runs
                     system.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
                 }
                 else if (summonedFilled)
@@ -1241,8 +1199,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Summon pressed again, Reset All and leaving: the storm, the game's current storm and distance and the blend set's skies
-        // put back, the game's blend worked out again for them, then the weather as photo mode found it.
         private void PutStormBack()
         {
             stormSummoned = false;
@@ -1307,7 +1263,6 @@ namespace FreeCameraAndCollision
             fog.nightMie = savedFog[7];
         }
 
-        // The photo profile takes the game's current values from the original every frame, then the panel's.
         private void ApplyPicture()
         {
             if (photoProfile == null || originalProfile == null)
@@ -1532,8 +1487,6 @@ namespace FreeCameraAndCollision
             Cursor.visible = !hidden;
         }
 
-        // The UI camera draws the HUD on layer 5; the crosshair, look texts, money notification and buy popup are drawn by the
-        // main camera, so their renderers are switched off one by one.
         private void SetHudHidden(bool hidden)
         {
             if (hidden == hudHidden)
@@ -1615,7 +1568,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Player Model draws the body only in third person; the free camera from first person shows it.
         private void SetBodyForcedVisible(bool visible)
         {
             if (visible == bodyForcedVisible || playerModelForceVisible == null)
@@ -1624,23 +1576,19 @@ namespace FreeCameraAndCollision
             }
 
             bodyForcedVisible = visible;
+#pragma warning disable SW005
             playerModelForceVisible.Invoke(null, new object[] { visible });
+#pragma warning restore SW005
         }
 
-        // Photo mode's panel at the bottom right: copies of the game's settings page parts, built on the first opening and drawn by
-        // the UI camera while photo mode is open and the UI is shown.
         private const float MinimumFieldOfView = 20f;
         private const float MinimumFocusDistance = 0.1f;
         private const float MaximumFocusDistance = 300f;
         private const string Hint = "B: free camera, look with the right mouse button held\nHide UI: ESC shows the panel again. ESC: leave";
-        // The weather switches, for presets 1 to 4.
         private static readonly string[] WeatherNames = { "Clear", "Cloudy", "Rain", "Storm" };
 
-        // Where the Photo Mode button sits in the game's pause menu, local to its settings page: under the version box.
         private static readonly Vector3 GameMenuButtonPosition = new Vector3(2.30f, -1.03f, -0.13f);
 
-        // The layout, in the settings page's units; y runs down from the panel's top edge. A slider row: label, arrow, bar
-        // strip, arrow, value, reset; a tick box sits where the row's first arrow does.
         private const float PanelWidth = 3.04f;
         private const float Padding = 0.14f;
         private const float RowHeight = 0.16f;
@@ -1667,29 +1615,21 @@ namespace FreeCameraAndCollision
         private const float SmallText = 0.85f;
         private const int BarCount = 20;
 
-        // Held in front of the UI camera at the page's distance, at this share of the page's size (smaller if it would not fit
-        // the view's height), with this gap to the screen's edges as a share of the view's half height.
         private const float PanelDistance = 3f;
         private const float PanelScale = 0.72f;
         private const float ScreenMargin = 0.04f;
         private static readonly Color PaperEmission = new Color(0.85f, 0.85f, 0.85f, 1f);
         private const float DimAlpha = 0.35f;
-        // An arrow held down steps again after the delay, then at the interval (real seconds).
         private const float StepRepeatDelay = 0.4f;
         private const float StepRepeatInterval = 0.06f;
         private const float MaximumStormDistance = 20f;
         private const float DefaultStormDistance = 8f;
         private const float MaximumFlashLight = 20f;
         private const float MaximumFlashSky = 4f;
-        // The strike's age at which its bolt and light are held: the game's fade curve's third flicker at its peak (0.94 of the
-        // strike's intensity), the bolt fully drawn.
         private const float HoldAge = 0.69f;
-        // The game's interval between storm weather updates (WeatherStorms.Update).
         private const float StormFollowInterval = 0.05f;
-        // Better Storm's eye goes fully clear or back in this long (StormEye.EyeOpenSeconds).
         private const float EyeOpenSeconds = 1.5f;
 
-        // A panel value that follows the game's until it is moved; Reset makes it follow again.
         private struct Setting
         {
             public bool Set;
@@ -1709,7 +1649,6 @@ namespace FreeCameraAndCollision
             StormNext, Summon, Lightning
         }
 
-        // A pressable area, in panel units, and the outline of its plate, shown while the pointer is on it.
         private struct Hit
         {
             public Rect Area;
@@ -1737,7 +1676,6 @@ namespace FreeCameraAndCollision
             public int State;
         }
 
-        // The settings page's parts the panel is copied from, held only while it is built.
         private sealed class PanelParts
         {
             public Transform Page;
@@ -1872,7 +1810,6 @@ namespace FreeCameraAndCollision
             ResetControls();
         }
 
-        // Builds the panel once from the settings page; false when a part is missing.
         private bool EnsurePanel()
         {
             if (panelRoot != null)
@@ -1923,7 +1860,6 @@ namespace FreeCameraAndCollision
                 barTexts[i] = i == 0 ? string.Empty : barTexts[i - 1] + bar;
             }
 
-            // Built under an inactive root, so the copies' game scripts never wake before they are removed.
             GameObject root = new GameObject("freecam photo panel");
             root.SetActive(false);
             root.layer = page.gameObject.layer;
@@ -1995,8 +1931,6 @@ namespace FreeCameraAndCollision
             return new Vector3(scale.x / page.x, scale.y / page.y, scale.z / page.z);
         }
 
-        // A copy of a page part under the panel, at the part's own turn and size in page units, without its children, button
-        // scripts and colliders.
         private GameObject Copy(PanelParts parts, Transform source, string name, float x, float y, float z)
         {
             GameObject copy = Instantiate(source.gameObject, panelRoot);
@@ -2049,7 +1983,6 @@ namespace FreeCameraAndCollision
 
         private void AddHit(Part part, int index, float x, float y, float width, float height, Renderer plate)
         {
-            // The game adds a button's outline in its first Start, so the parts of a page never shown have none.
             cakeslice.Outline outline = plate.GetComponent<cakeslice.Outline>();
             if (outline == null)
             {
@@ -2123,7 +2056,6 @@ namespace FreeCameraAndCollision
             return row;
         }
 
-        // A small plate with an arrow on it.
         private Renderer AddStep(PanelParts parts, Part part, int index, string arrow, string name, float x, float y, out TextMesh text)
         {
             Renderer plate = AddPlate(parts, parts.Plate, name, x, y, StepWidth, BoxHeight);
@@ -2133,8 +2065,6 @@ namespace FreeCameraAndCollision
             return plate;
         }
 
-        // The storm's rows: the storm chosen with arrows on either side, Enable Storm and Summon Lightning, its distance and
-        // direction, the strike's flash.
         private void AddStormRows(PanelParts parts, float buttonWidth, List<SliderRow> rows, ref float y)
         {
             y -= RowHeight * 0.5f;
@@ -2152,8 +2082,6 @@ namespace FreeCameraAndCollision
             rows.Add(AddSlider(parts, SliderId.FlashSky, "flash sky brightness", rows.Count, ref y));
         }
 
-        // The page's paper stretched behind the panel, its texture drawn as emission so the light of the time of day photo mode
-        // sets doesn't darken it.
         private void AddPaper(PanelParts parts)
         {
             float width = PanelWidth + 2f * PaperMargin;
@@ -2204,7 +2132,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The panel's top left corner placed so it ends at the view's bottom right corner.
         private void PlacePanel()
         {
             layoutWidth = Screen.width;
@@ -2234,7 +2161,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The pointer on the panel: the hovered plate's outline, a press on a control, a slider following a held button.
         private void HandlePointer(Vector2 screenPosition, bool pressed, bool held)
         {
             Ray ray = uiCamera.ScreenPointToRay(screenPosition);
@@ -2283,7 +2209,6 @@ namespace FreeCameraAndCollision
             }
             else if (steppedHit >= 0)
             {
-                // An arrow held down keeps stepping while the pointer stays on it.
                 if (!held || over != steppedHit)
                 {
                     steppedHit = -1;
@@ -2334,7 +2259,6 @@ namespace FreeCameraAndCollision
                     Close(true);
                     break;
                 case Part.Weather:
-                    // The lit switch pressed again gives the game's own weather back.
                     SetWeatherPreset(hit.Index == weatherPreset ? 0 : hit.Index);
                     break;
                 case Part.DepthOfField:
@@ -2374,7 +2298,6 @@ namespace FreeCameraAndCollision
                     ChangeSummonedStorm();
                     break;
                 case Part.Summon:
-                    // The lit switch pressed again puts the storm back.
                     if (stormSummoned)
                     {
                         PutStormBack();
@@ -2418,7 +2341,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Each row's texts and plates change only when what they show changed.
         private void RefreshPanel()
         {
             for (int i = 0; i < sliderRows.Length; i++)
@@ -2519,7 +2441,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Plain values with no game value to follow have no reset.
         private static bool HasReset(SliderId id)
         {
             switch (id)
@@ -2535,8 +2456,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The settings by slider, by reference; the plain values (focus distance, aperture, the storm's place, the flash sky
-        // brightness) use time's slot only as a placeholder (their rows have no reset).
         private ref Setting SettingOf(SliderId id)
         {
             switch (id)
@@ -2592,7 +2511,6 @@ namespace FreeCameraAndCollision
             return setting.Set ? setting.Value : GameValue(id);
         }
 
-        // The value a slider shows while it follows the game.
         private float GameValue(SliderId id)
         {
             switch (id)
@@ -2659,8 +2577,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // One arrow press: the value shown, one step on, on the step's grid and within the range. Focus distance steps by a
-        // hundredth of its logarithmic scale.
         private void StepSlider(SliderId id, int direction)
         {
             float value;
@@ -2678,7 +2594,6 @@ namespace FreeCameraAndCollision
             SetSlider(id, value);
         }
 
-        // One step of each slider: the smallest change its shown value shows (5 minutes for the time of day).
         private static float StepSize(SliderId id)
         {
             switch (id)
@@ -2697,7 +2612,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Focus distance runs on a logarithmic scale; the others are linear.
         private float Fraction(SliderId id, float value)
         {
             Range(id, out float minimum, out float maximum);
@@ -2753,7 +2667,6 @@ namespace FreeCameraAndCollision
                 return;
             }
 
-            // The flash values are applied each LateUpdate while a strike is shown.
             if (id == SliderId.FlashSky)
             {
                 flashSky = value;
@@ -2773,7 +2686,6 @@ namespace FreeCameraAndCollision
             ApplySetting(id, setting);
         }
 
-        // The settings the game doesn't read from the photo profile each frame.
         private void ApplySetting(SliderId id, Setting setting)
         {
             switch (id)
@@ -2819,7 +2731,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // To the nearest minute, so a time on the 5-minute step grid shows as that minute.
         private static string FormatTime(float hours)
         {
             int minutes = Mathf.RoundToInt(hours * 60f) % (24 * 60);
@@ -2831,7 +2742,6 @@ namespace FreeCameraAndCollision
             return (minutes / 60).ToString("00") + ":" + (minutes % 60).ToString("00");
         }
 
-        // Rule-of-thirds lines, with the panel.
         private void OnGUI()
         {
             if (!showGrid || !IsPanelShown || Event.current.type != EventType.Repaint)
@@ -2854,7 +2764,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // StartMenu.LateUpdate is the game's ESC handling; it is skipped while photo mode has the key.
     [HarmonyPatch(typeof(StartMenu), "LateUpdate")]
     internal static class StartMenuLateUpdatePatch
     {
@@ -2865,7 +2774,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // Without Player Model's pause menu, the Photo Mode button is added to the game's pause menu when it opens.
     [HarmonyPatch(typeof(StartMenu), "GameToSettings")]
     internal static class StartMenuGameToSettingsPatch
     {
@@ -2895,7 +2803,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // The weather stays as photo mode sets it while photo mode is open.
     [HarmonyPatch(typeof(Weather), "ChangeWeather")]
     internal static class WeatherChangeWeatherPatch
     {

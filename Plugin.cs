@@ -9,7 +9,6 @@ using UnityEngine;
 
 namespace FreeCameraAndCollision
 {
-    // Read by the Configuration Manager mod by field name, from a config entry's tags.
     internal sealed class ConfigurationManagerAttributes
     {
         public bool? Browsable;
@@ -30,7 +29,6 @@ namespace FreeCameraAndCollision
         private static readonly GUIContent DroneMovementButton = new GUIContent("Drone", "Camera movement based on camera axis.");
         private static readonly GUIContent InvertPitchToggle = new GUIContent("Invert Mouse Pitch", "Invert vertical mouse input in Drone mode only.");
 
-        // Settings of the removed solid collision, which an older .cfg may still hold.
         private static readonly ConfigDefinition[] ObsoleteConfigDefinitions =
         {
             new ConfigDefinition("Collision", "Collision Enabled"),
@@ -38,7 +36,6 @@ namespace FreeCameraAndCollision
             new ConfigDefinition("Collision Tuning", "Return Smooth Time")
         };
 
-        // ConfigFile keeps the lines of a .cfg that no setting was bound to in this non-public property.
         private static readonly PropertyInfo OrphanedEntriesProperty = AccessTools.Property(typeof(ConfigFile), "OrphanedEntries");
 
         private Harmony harmony;
@@ -76,7 +73,6 @@ namespace FreeCameraAndCollision
             Logger.LogInfo(PluginName + " " + PluginVersion + " loaded.");
         }
 
-        // Every plugin has run Awake by now, so Player Model's pause menu can be reached.
         private void Start()
         {
             PhotoMode.ConnectPlayerModel(this);
@@ -150,7 +146,6 @@ namespace FreeCameraAndCollision
                 "Q/E rolling speed in degrees per second. This is not affected by Camera Speed, Shift, or Alt.",
                 30,
                 false);
-            // Hidden from Configuration Manager's list: the Movement Mode drawer shows it under Drone.
             InvertDroneMousePitch = Config.Bind(
                 "Drone Mode",
                 "Invert Mouse Pitch",
@@ -182,7 +177,6 @@ namespace FreeCameraAndCollision
                 20);
         }
 
-        // Deletes the obsolete settings' lines from an existing .cfg.
         private void RemoveObsoleteConfiguration()
         {
             try
@@ -245,7 +239,6 @@ namespace FreeCameraAndCollision
                     }));
         }
 
-        // Configuration Manager's row for Movement Mode: a World and a Drone button, and under Drone the pitch toggle.
         private static void DrawMovementModeButtons(ConfigEntryBase setting)
         {
             ConfigEntry<FreeCameraMovementMode> movementMode = setting as ConfigEntry<FreeCameraMovementMode>;
@@ -285,7 +278,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // Sits on the BoatCamera object. Runs after the game's scripts each frame, so its camera pose is the last one set.
     [DefaultExecutionOrder(10000)]
     internal sealed class FreeCameraController : MonoBehaviour
     {
@@ -354,7 +346,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The game's input answers "nothing pressed" while free camera or photo mode is on.
         internal static bool IsInputCaptured
         {
             get
@@ -379,7 +370,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // The widest zoom: the field of view when free camera started.
         internal float MaximumZoom
         {
             get
@@ -479,7 +469,6 @@ namespace FreeCameraAndCollision
 
             if (freeCameraActive)
             {
-                // Every frame: the game's BoatCamera.Update puts the camera back at its own spot.
                 centerEye.SetPositionAndRotation(freeCameraPosition, rotationState.Rotation);
                 return;
             }
@@ -490,8 +479,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Puts the pose back when a camera placed just before rendering (Player Model's following camera) moved it after
-        // LateUpdate. Registered on entering, so it runs after such placements registered earlier.
         private void HoldPoseBeforeRender()
         {
             if (centerEye.position != freeCameraPosition || centerEye.rotation != rotationState.Rotation)
@@ -516,7 +503,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // In photo mode free camera starts from any view, first person included.
         private bool CanEnterFreeCamera()
         {
             return (PhotoMode.IsOpen || IsFreeCameraContextAvailable()) && CurrentAnchor() != null;
@@ -527,9 +513,6 @@ namespace FreeCameraAndCollision
             return (PhotoMode.IsOpen || IsFreeCameraContextAvailable()) && anchor != null && GameState.currentBoat == followedBoat;
         }
 
-        // The game's third-person camera is on, in a running game, outside a shipyard, a cursor menu and VR. Ashore it is on
-        // only through a third-person view of the player, such as Player Model's following camera: the game's own boat
-        // camera switches off without a boat before this script's Update runs.
         private static bool IsFreeCameraContextAvailable()
         {
             return BoatCamera.on
@@ -540,7 +523,6 @@ namespace FreeCameraAndCollision
                 && !GameState.VREnabled;
         }
 
-        // What the free camera follows and stays within reach of: the boat the player is on, or else the player.
         private static Transform CurrentAnchor()
         {
             if (GameState.currentBoat != null)
@@ -614,7 +596,6 @@ namespace FreeCameraAndCollision
 
         private void UpdateFreeCameraInput()
         {
-            // Real time, so the camera moves while the game is paused or sped up; capped so a long frame is no jump.
             float deltaTime = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             if (Input.GetKeyDown(FollowShipToggleKey))
             {
@@ -631,7 +612,6 @@ namespace FreeCameraAndCollision
             UpdateFreeCameraZoom(deltaTime);
         }
 
-        // Same sensitivity formula as the game's MouseLook.
         private void UpdateFreeCameraLook(float deltaTime)
         {
             float controllerYaw = 0f;
@@ -644,7 +624,6 @@ namespace FreeCameraAndCollision
 
             float mouseX = 0f;
             float mouseY = 0f;
-            // With photo mode's panel shown the cursor is for the panel: the mouse looks only while the right button is held.
             if (!PhotoMode.IsPanelShown || Input.GetMouseButton(1))
             {
                 mouseX = Input.GetAxis(MouseHorizontalAxis);
@@ -682,7 +661,6 @@ namespace FreeCameraAndCollision
             lastAnchorPosition = anchorPosition;
             if (anchorDelta.sqrMagnitude > WorldShiftDistanceThreshold * WorldShiftDistanceThreshold)
             {
-                // A jump this large in one frame is the game shifting the world: the camera shifts with it.
                 freeCameraPosition += anchorDelta;
                 anchorDelta = Vector3.zero;
             }
@@ -761,7 +739,6 @@ namespace FreeCameraAndCollision
             return multiplier;
         }
 
-        // Zooms by narrowing the field of view, never wider than it was on entering.
         private void UpdateFreeCameraZoom(float deltaTime)
         {
             if (unityCamera == null)
@@ -796,7 +773,6 @@ namespace FreeCameraAndCollision
             }
         }
 
-        // Takes the look sensitivity and pitch limits from the game's first-person MouseLooks.
         private void CacheVanillaFirstPersonLookSettings()
         {
             if (playerLooks == null)
@@ -918,7 +894,6 @@ namespace FreeCameraAndCollision
         internal const float FreeCameraMaximumDistanceFromBoat = 320f;
     }
 
-    // The free camera's rotation: yaw, pitch and roll angles in World mode, a free quaternion in Drone mode.
     internal sealed class FreeCameraRotationState
     {
         private const float RollReferenceEpsilonSquared = 0.0001f;
@@ -935,7 +910,6 @@ namespace FreeCameraAndCollision
 
         internal FreeCameraMovementMode Mode { get; private set; }
 
-        // World mode moves along the view without its roll.
         internal Quaternion MovementRotation
         {
             get
@@ -954,7 +928,6 @@ namespace FreeCameraAndCollision
             UpdateWorldAnglesFromRotation();
         }
 
-        // Returns true when the mode changed.
         internal bool SetMode(FreeCameraMovementMode mode)
         {
             if (mode == Mode)
@@ -1032,7 +1005,6 @@ namespace FreeCameraAndCollision
             worldRoll = NormalizeAngle(eulerAngles.z);
         }
 
-        // Turns the camera about its view axis until its up lies in the plane of the view and world up.
         private void UpdateDroneRollReset(float deltaTime)
         {
             Vector3 forward = Rotation * Vector3.forward;
@@ -1040,7 +1012,6 @@ namespace FreeCameraAndCollision
             Vector3 levelUp = Vector3.ProjectOnPlane(Vector3.up, forward);
             if (levelUp.sqrMagnitude < RollReferenceEpsilonSquared)
             {
-                // Looking straight up or down: world up gives no reference.
                 levelUp = Vector3.ProjectOnPlane(Vector3.forward, forward);
             }
 
@@ -1076,7 +1047,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // Drone mode's velocity in the camera's own axes: it speeds up, slows down and brakes over time.
     internal sealed class DroneVelocityState
     {
         private const float VelocityTransitionTime = 2f;
@@ -1119,7 +1089,6 @@ namespace FreeCameraAndCollision
                 localInput = Vector3.zero;
                 if (movementInputWasActive)
                 {
-                    // Set once on release, so the stop takes the same time from any speed.
                     stoppingVelocityChangeRate = LocalVelocity.magnitude / VelocityTransitionTime;
                 }
             }
@@ -1131,7 +1100,6 @@ namespace FreeCameraAndCollision
                 bool inputOpposesVelocity = Vector3.Dot(LocalVelocity, targetVelocity) < 0f;
                 if (inputOpposesVelocity)
                 {
-                    // Input against the motion: brake to a stop first.
                     float brakingRate = baseSpeed * speedMultiplier / OppositeInputDecelerationTime;
                     LocalVelocity = Vector3.MoveTowards(LocalVelocity, Vector3.zero, brakingRate * deltaTime);
                 }
@@ -1156,7 +1124,6 @@ namespace FreeCameraAndCollision
             return LocalVelocity;
         }
 
-        // Drops the part of the velocity that runs against a correction the constraints made.
         internal void RemoveBlockedComponent(Quaternion cameraRotation, Vector3 constraintCorrection)
         {
             if (constraintCorrection.sqrMagnitude < CollisionCorrectionEpsilonSquared)
@@ -1176,7 +1143,6 @@ namespace FreeCameraAndCollision
             LocalVelocity = Quaternion.Inverse(cameraRotation) * worldVelocity;
         }
 
-        // Returns true while the Shift/Alt multiplier is still moving to its new value.
         private bool UpdateSpeedMultiplier(float requestedSpeedMultiplier, float deltaTime)
         {
             if (!Mathf.Approximately(requestedSpeedMultiplier, speedMultiplierTransitionTarget))
@@ -1198,7 +1164,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // Keeps a camera position within reach of the boat and above the water.
     internal sealed class CameraConstraintResolver
     {
         private readonly FreeCameraAndCollisionPlugin plugin;
@@ -1222,7 +1187,6 @@ namespace FreeCameraAndCollision
                 return position;
             }
 
-            // The water pushed the position back out of reach: keep its height and pull it in level.
             float heightOffset = position.y - focus.y;
             if (Mathf.Abs(heightOffset) >= maximumDistance)
             {
@@ -1250,7 +1214,6 @@ namespace FreeCameraAndCollision
             return focus + offset.normalized * maximumDistance;
         }
 
-        // Raises the position to the sphere radius plus the padding above the waves at that spot.
         internal Vector3 ApplyWaterCollision(Vector3 position)
         {
             if (!plugin.WaterCollision.Value || OceanRenderer.Instance == null)
@@ -1274,8 +1237,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // While free camera is active, the game's own input reads answer "nothing pressed". The prefixes run after other
-    // mods' prefixes, so none of those replaces that answer.
     internal static class GameInputSuppression
     {
         internal static bool AllowOriginalOrNeutralize(ref bool result)
@@ -1399,7 +1360,6 @@ namespace FreeCameraAndCollision
         }
     }
 
-    // Leaves free camera before the game puts the camera back on the player.
     [HarmonyPatch(typeof(BoatCamera), "SwitchOff")]
     internal static class BoatCameraSwitchOffPatch
     {
