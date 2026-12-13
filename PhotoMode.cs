@@ -18,6 +18,7 @@ namespace FreeCameraAndCollision
 
         private static readonly FieldInfo SettingsUiField = AccessTools.Field(typeof(StartMenu), "settingsUI");
         private static readonly FieldInfo LogoField = AccessTools.Field(typeof(StartMenu), "logo");
+        private static readonly FieldInfo UiCameraField = AccessTools.Field(typeof(MouseButtonPointer), "uiCam");
         private static readonly MethodInfo EnableSettingsMenuMethod = AccessTools.Method(typeof(StartMenu), "EnableSettingsMenu");
         private static readonly MethodInfo DisableSettingsMenuMethod = AccessTools.Method(typeof(StartMenu), "DisableSettingsMenu");
         private static readonly FieldInfo WeatherLerpField = AccessTools.Field(typeof(Weather), "lerp");
@@ -291,9 +292,8 @@ namespace FreeCameraAndCollision
             }
 
             settingsUi = SettingsUiField.GetValue(menu) as GameObject;
-            Transform centerEye = controller.CenterEye;
-            Transform uiCameraObject = centerEye != null ? centerEye.Find("UI camera") : null;
-            uiCamera = uiCameraObject != null ? uiCameraObject.GetComponent<Camera>() : null;
+            menuPointer = menu.GetComponent<MouseButtonPointer>();
+            uiCamera = MouseButtonPointer.instance != null ? UiCameraField?.GetValue(MouseButtonPointer.instance) as Camera : null;
             if (!EnsurePanel())
             {
                 return;
@@ -313,7 +313,6 @@ namespace FreeCameraAndCollision
                 logo.SetActive(false);
             }
 
-            menuPointer = menu.GetComponent<MouseButtonPointer>();
             menuPointerWasEnabled = menuPointer != null && menuPointer.enabled;
             if (menuPointer != null)
             {
